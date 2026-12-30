@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+*.obj
+*.exe
+*.prof
+/stress/
+/build/
+/simulate
+/test_nav
+/replay_check.html

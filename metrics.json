@@ -1,15 +1,23 @@
 {
-  "early_total": 430,
-  "early_hits": 382,
   "train": 18743,
   "test": 4758,
   "test_positive": 976,
+  "early_total": 430,
+  "early_hits": 382,
   "model": {
+    "tp": 899,
+    "fp": 36,
+    "fn": 77,
+    "tn": 3746,
     "precision": 0.9614973262032086,
     "recall": 0.9211065573770492,
     "f1": 0.9408686551543695
   },
   "persistence": {
+    "tp": 546,
+    "fp": 37,
+    "fn": 430,
+    "tn": 3745,
     "precision": 0.9365351629502573,
     "recall": 0.5594262295081968,
     "f1": 0.7004490057729313

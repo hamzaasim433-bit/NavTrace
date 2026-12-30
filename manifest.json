@@ -1,0 +1,22 @@
+{
+  "version": 3,
+  "inputs": {
+    "events.csv": "e80113507ce026cc362d59ccdda2c8a7f7828c2d724c5155f959d216608e5394",
+    "disks.csv": "e8352a770eebddc30d6953f7ee995a0dbe827e6318030bc84f4ca06062f359a2",
+    "plans.csv": "b1871575a368372d719df718f977975f141e47618c5f9b5a5ce2824a348fedc7",
+    "projection.csv": "5cc7699e7a7c323e042c96317656dd6606cfe0e2521d49003b7996eede475002",
+    "lidar.bin": "4d46f0bae99fb5e0b20c151c3f1b52e3dcef81ae77df46aa16a7dfa10862756b",
+    "pipeline.py": "8097952eebffbccfe3bcd64ccd47c6ce11f8d33b15feaaa856db63a27eb85072",
+    "sensors.py": "82edefdd49831948e9c4c4b571e33127b627198ccc099a01230f0132c2b42b0d",
+    "schema.sql": "95975a382eb7bc85edb3849ad9fe2922f3481516e381c4f67227af7acdb3bd95",
+    "template.html": "bcc493aac34338bc295890d614aa8940cfa5f9ae7d6ea26d853902f4ac37fed3"
+  },
+  "outputs": {
+    "model.json": "4a2f6b730f374433593bc9cb2baba9b922e191103e4877282daf04a7828c6a13",
+    "metrics.json": "f02aa568ea4f34b56f7bcafe21a22aa2298518e6f280f7319b55d2acbcd81560",
+    "sensor-model.json": "f96ae733dee4253c2f766cd3b26ffd42392f5fe09f489a686d278205e2162d6c",
+    "sensor-report.json": "1cb9a6575b04d9451591c2060ecedb30201e7bf44628b55e260a07cb2a7c059b",
+    "NavTrace.html": "6705d646493f55f6e59e5bb8a32379a556e75f46aff2127028b5618f782ae7c3",
+    "navtrace.sqlite": "a06fbe04b118ab9c00849fcae34e98c92598d025fba5fda8c479d502b192da81"
+  }
+}

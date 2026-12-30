@@ -46,6 +46,21 @@ int main(){
         }
         assert(std::abs(length-expected)<1e-7);
     }
+    // Compare the reused kernel with a direct distance field. Cross grid
+    // resolutions and change radii to catch accidental reuse of stale costs.
+    for (double step : {.05, .1, .05}) {
+        for (double radius : {.9, .45, .9}) {
+            Grid grid(41,step);
+            grid.data[0] = grid.data[840] = 100;
+            grid.inflate(radius);
+            for (int i=0; i<41*41; ++i) {
+                int x=i%41, y=i/41;
+                double nearest=std::min(std::hypot(x,y),std::hypot(x-20,y-20));
+                int expected=int(100*(1-nearest*step/radius));
+                assert(grid.data[i]==(expected>0 ? expected : -1));
+            }
+        }
+    }
     Grid g(21,.1);
     assert(g.at({NAN,0})==-1 && g.at({1e100,0})==-1);
     g.ray(NAN,1,2);

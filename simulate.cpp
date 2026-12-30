@@ -3,10 +3,26 @@
 #include <string>
 #include <random>
 #include <cassert>
+#include <array>
+#include <iostream>
 using namespace nav;
 struct Disk {Point p;double radius;};
+// Fixed-width frames have explicit little-endian keys. 4000 means no hit.
+// Keeping scan I/O separate leaves the control loop independent of training.
+struct ScanRecord {
+    std::array<unsigned char, 364> bytes{};
+    void put(int slot, int value) {
+        bytes[2 * slot] = static_cast<unsigned char>(value & 255);
+        bytes[2 * slot + 1] = static_cast<unsigned char>(value >> 8);
+    }
+};
+
 int main(int argc,char** argv){
     bool stress=argc==2 && std::string(argv[1])=="--stress";
+    if (argc > 1 && !stress) {
+        std::cerr << "Usage: simulate [--stress]\n";
+        return 2;
+    }
     Grid test(5,1);
     assert(test.at({-2.51,0})==-1);
     assert(test.plan({0,0},{4,0}).empty());
@@ -27,6 +43,8 @@ int main(int argc,char** argv){
     layout<<"run,x,y,radius\n";
     std::ofstream projection("projection.csv");
     projection<<"run,tick,arc_m,straight_m,first_m\n";
+    std::ofstream scans("lidar.bin", std::ios::binary);
+    scans.write("NTS1", 4);
     for(int run=stress?150:0;run<(stress?200:150);run++){
         if(run>=100 && run<125)continue; // exclude tuning layouts
         std::mt19937 rng(1300+run);
@@ -43,10 +61,16 @@ int main(int argc,char** argv){
         Pose bot{{-7,0},0};
         Point goal{7,0};
         Route route;
+        Grid local(161,.05);
+        Route hits;
+        hits.reserve(180);
+        ScanRecord record;
+        record.put(0,run);
         for(int t=0;t<=500;t++){
-            Grid local(161,.05);
+            record.put(1,t);
+            if(t%5==0) std::fill(local.data.begin(),local.data.end(),int8_t(-1));
             double nearest=4,front=4;
-            Route hits;
+            hits.clear();
             for(int i=-90;i<90;i++){
                 double angle=i*.03490658504,dx=cos(angle+bot.yaw),dy=sin(angle+bot.yaw),r=4;
                 for(auto d:scene){
@@ -55,11 +79,13 @@ int main(int argc,char** argv){
                     if(dot>0&&std::abs(cross)<d.radius)
                         r=std::min(r,dot-sqrt(d.radius*d.radius-cross*cross));
                 }
+                record.put(i+92, std::clamp(int(std::round(1000*r)), 0, 4000));
                 if(r<4)hits.push_back({r*cos(angle),r*sin(angle)});
                 nearest=std::min(nearest,r);
                 if(abs(i)<=12)front=std::min(front,r);
                 if(t%5==0)local.ray(angle,r,4);
             }
+            scans.write(reinterpret_cast<const char*>(record.bytes.data()), record.bytes.size());
             if(t%5==0){
                 local.inflate(.9);
                 map.fuse(local,bot);
@@ -88,6 +114,7 @@ int main(int argc,char** argv){
             bot.p.x+=.1*v*cos(bot.yaw);bot.p.y+=.1*v*sin(bot.yaw);bot.yaw+=.1*w;
         }
     }
+    scans.close();
     projection.close();events.close();layout.close();plans.close();
-    return events&&layout&&plans&&projection?0:1;
+    return scans && events && layout && plans && projection ? 0 : 1;
 }

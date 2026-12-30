@@ -33,13 +33,35 @@ struct Grid {
         }
         if(hit>=0)data[hit]=100;
     }
-    void inflate(double radius){
-        int k=int(ceil(radius/step));
-        for(int i=0;i<n*n;++i) if(data[i]==100){
-            for(int y=-k;y<=k;y++)for(int x=-k;x<=k;x++){
-                int j=id(i%n+x,i/n+y);
-                int cost=int(100*(1-std::hypot(x,y)*step/radius));
-                if(j>=0&&cost>0&&cost>data[j])data[j]=int8_t(cost);
+    void inflate(double radius) {
+        if (!(radius > 0) || !std::isfinite(radius)) return;
+
+        // A disk depends on the grid spacing, not the hit position. Reuse it
+        // across all returns and scans on this thread, including ROS callbacks.
+        struct Offset { int x, y; int8_t cost; };
+        struct Kernel {
+            double step = 0, radius = 0;
+            int size = 0;
+            std::vector<Offset> offsets;
+        };
+        static thread_local Kernel kernel;
+        if (kernel.step != step || kernel.radius != radius || kernel.size != n) {
+            kernel = {step, radius, n, {}};
+            int k = int(std::min(double(n - 1), std::ceil(radius / step)));
+            for (int y = -k; y <= k; ++y) {
+                for (int x = -k; x <= k; ++x) {
+                    double value = 100 * (1 - std::hypot(x, y) * step / radius);
+                    if (value >= 1 && value < 100)
+                        kernel.offsets.push_back({x, y, int8_t(value)});
+                }
+            }
+        }
+        for (int i = 0; i < n*n; ++i) {
+            if (data[i] != 100) continue;
+            const int x = i % n, y = i / n;
+            for (const auto& d : kernel.offsets) {
+                int j = id(x + d.x, y + d.y);
+                if (j >= 0 && d.cost > data[j]) data[j] = d.cost;
             }
         }
     }
@@ -76,7 +98,7 @@ struct Grid {
             for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++){
                 int j=id(x+u,y+v);
                 if(blocked(j)||blocked(id(x+u,y))||blocked(id(x,y+v)))continue;
-                double next=g[i]+std::hypot(u,v)*(data[j]<0?1.35:1+data[j]*.065);
+                double next=g[i]+(u&&v?std::sqrt(2.):1.)*(data[j]<0?1.35:1+data[j]*.065);
                 if(next<g[j]){
                     parent[j]=i;g[j]=next;
                     q.push({next+dist(center(j),center(b))/step,j});

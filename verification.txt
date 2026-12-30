@@ -6,13 +6,22 @@ test_swept_clearance (test_audit.Audit.test_swept_clearance) ... ok
 test_keys (test_pipeline.Checks.test_keys) ... ok
 test_split (test_pipeline.Checks.test_split) ... ok
 test_windows (test_pipeline.Checks.test_windows) ... ok
-
-----------------------------------------------------------------------
-Ran 8 tests in 1.809s
-
-OK
+test_binary_contract (test_sensors.InstrumentTests.test_binary_contract) ... ok
+test_blind_sector_and_repeatability (test_sensors.InstrumentTests.test_blind_sector_and_repeatability) ... ok
+test_future_changes_cannot_reach_features (test_sensors.InstrumentTests.test_future_changes_cannot_reach_features) ... ok
+test_known_wall_and_missing_scan (test_sensors.InstrumentTests.test_known_wall_and_missing_scan) ... ok
+test_cache_and_corrupt_receipt (test_sensors.SnapshotTests.test_cache_and_corrupt_receipt) ... ok
+test_publish_recovers_on_file_lock (test_sensors.SnapshotTests.test_publish_recovers_on_file_lock) ... ok
+test_replay_matches_database (test_sensors.SnapshotTests.test_replay_matches_database) ... ok
+test_training_only_scaling_and_sql_reconciliation (test_sensors.SnapshotTests.test_training_only_scaling_and_sql_reconciliation) ... ok
 model TP FP FN TN 899 36 77 3746
 persistence TP FP FN TN 546 37 430 3745
 Currently outside threshold: positive frames, detected 430 382
 Empty paths 0 first []
 Minimum swept gap in metres 0.21918875561837256 at (61, 121)
+Verified existing snapshot. No rebuild needed.
+
+----------------------------------------------------------------------
+Ran 16 tests in 2.789s
+
+OK

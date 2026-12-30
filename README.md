@@ -1,83 +1,101 @@
-# NavTrace | LiDAR navigation and proximity forecasting
+# NavTrace
 
-Independent, AI-assisted portfolio project inspired by the [WATonomous ASD admissions brief](https://wiki.watonomous.ca/admission_assignments/asd_admission_assignment/). The standalone benchmark runs a differential-drive simulation with synthetic LiDAR. The ROS 2 adapters also passed one short closed-loop trial in the WATonomous Gazebo world. This is an independent test, with no claim of team membership or admission.
+NavTrace turns simulated robot telemetry into a dataset you can query, replay and use to train a one-second proximity forecast. The same course and tick identify a row in SQLite, a scan in the binary log and a frame in the replay.
 
-[![Benchmark and ROS 2](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/validate.yml/badge.svg)](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/validate.yml)
-[![Gazebo](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/gazebo.yml/badge.svg)](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/gazebo.yml)
+[![Linux benchmark and ROS 2](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/validate.yml/badge.svg)](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/validate.yml)
+[![Gazebo integration](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/gazebo.yml/badge.svg)](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/gazebo.yml)
 
-**[Gazebo camera and trajectory](evidence/Gazebo.mp4)** · **[Recorded positions](evidence/positions.csv)** · **[Download interactive replay](https://github.com/hamzaasim433-bit/NavTrace/raw/refs/heads/main/NavTrace.html)**
+**[Download the offline replay](https://github.com/hamzaasim433-bit/NavTrace/raw/refs/heads/main/NavTrace.html)** · [SQL examples](analysis.sql) · [Data contracts](ARCHITECTURE.md) · [Gazebo footage](evidence/Gazebo.mp4)
 
-[Watch course 86](NavTrace-Demo.mp4) or download NavTrace.html and open it locally. The replay shows recorded motion. The dashed line shows the remaining trace to the viewer only. The MP4 is a silent rendering of the recorded synthetic trajectory with short opening and closing holds.
+[![Recorded course 86 with noisy LiDAR returns and synchronized model scores](replay.png)](https://github.com/hamzaasim433-bit/NavTrace/raw/refs/heads/main/NavTrace.html)
 
-## Results
+Open the downloaded HTML in a current browser. Start with **Model evaluation → Missed detection**. Step through the next second to see what the robot actually encountered. **Export CSV** saves the selected trajectory. The replay interpolates motion between 10 Hz samples and displays each scan at the pose where it was taken.
 
-| Evaluation | Original benchmark | Additional validation |
-|---|---:|---:|
-| Goals reached | 125/125 | 50/50 |
-| Minimum estimated footprint gap | 0.219 m | 0.283 m |
-| Forecast examples evaluated | 4,758 | 9,339 |
-| Precision | 96.15% | 94.31% |
-| Recall | 92.11% | 91.47% |
-| F1 | 0.941 | 0.929 |
-| False positives / false negatives | 36 / 77 | 88 / 136 |
+## A miss worth investigating
 
-These are measurements on fixed layouts with ideal sensors, static disks, perfect localization and simplified motion. There is no guarantee on new courses or hardware. Original navigation includes the 100 development layouts. The original ML column uses only IDs 125-149. Those layouts were seen during earlier evaluation. IDs 150-199 provide a separate check after the design was chosen. All layouts use the same distribution.
+On course 131, tick 66, the sensor model gave a close pass a probability of just 1.3%. The scan lost 17 beams. The projected arc came within 0.852 m of a return, just outside the 0.85 m threshold. One second later, the measured range was 0.837 m. This example shows how a few centimetres and a hard time cutoff can change a label. It does not establish that lost beams caused the miss.
 
-## Reproduce
-
-Use a fresh working copy. The commands regenerate outputs. Requires Python 3.10+, NumPy and C++17 with assertions enabled.
-
-```sh
-python3 -m pip install numpy
-c++ -std=c++17 -O2 test_nav.cpp -o test_nav
-./test_nav
-c++ -std=c++17 -O2 simulate.cpp -o simulate
-./simulate
-python3 pipeline.py
-python3 -m unittest -v
-mkdir -p stress
-(cd stress && ../simulate --stress)
-python3 stress.py stress
-python3 check_replay.py
+```sql
+SELECT s.tick, s.range_m, i.dropped, round(i.projected_m, 3) AS arc_m,
+       round(p.probability, 3) AS forecast, p.label
+FROM samples s JOIN instruments i USING (run, tick)
+JOIN predictions p USING (run, tick)
+WHERE s.run = 131 AND s.tick BETWEEN 66 AND 76 AND p.model = 'fusion'
+ORDER BY s.tick;
 ```
 
-Open replay_check.html to run the interactive checks. Use an empty directory for the stress run to keep its CSV files separate. On Windows use the Visual Studio Native Tools prompt, compile with `cl /std:c++17 /O2 /EHsc simulate.cpp`, and similarly for test_nav.cpp. Use python in place of python3. To render the reference MP4 on Windows, compile demo.cpp with the same flags, then run demo.exe with the original benchmark logs. Its labels and expected trajectory length are specific to this release. Floating point differences may change routes on other platforms.
+## What changes when the sensors get worse?
 
-## Why the controller changed
+The model combines LiDAR returns with simulated wheel speed and yaw rate. It predicts whether **any of the next ten clean ranges will be below 0.85 m** from the sensor centre. The target includes ongoing close passes. The controller uses clean simulation inputs throughout. Forecasts never steer the robot.
 
-Course 86 previously stalled at 16.5 seconds when the robot's cell cost reached 66 against a blocking threshold of 55. The previous benchmark reached 124 goals. The revised follower reduces forward speed to one quarter when the nearest return is under 0.65 m and heading error exceeds 0.25 rad. It retains the turn command so the robot can align in less space. The blocking threshold is unchanged. Course 86 now finishes in 22.3 seconds. No recovery manoeuvre is implemented if a future run actually becomes blocked.
+| Evaluation | Range rule F1 | Projected arc F1 | Model F1 | Precision | Recall |
+|---|---:|---:|---:|---:|---:|
+| 25 test layouts, nominal | 0.716 | 0.912 | **0.942** | 96.9% | 91.6% |
+| Same layouts, degraded | 0.722 | 0.793 | **0.914** | 88.6% | 94.4% |
+| 50 stress layouts, nominal | 0.701 | 0.883 | **0.937** | 94.9% | 92.6% |
+| Same stress layouts, degraded | 0.693 | 0.759 | **0.901** | 85.6% | 95.2% |
 
-## Data and prediction
+On the nominal test split, the model produced 29 false alarms and 82 misses. The arc rule produced 162 false alarms and 22 misses. If missing a close pass costs more than frequent alerts, the arc rule deserves consideration. Under heavier noise the model raised 119 false alarms. These are overlapping frames, not independent incidents.
 
-- The simulator runs at 10 Hz with 180 rays capped at 4 m. It replans at 2 Hz. A 5 cm robot grid feeds a 10 cm world grid. A* considers eight directions and forbids cutting blocked corners. The pure pursuit follower uses 0.48 m lookahead and a 0.18 m arrival tolerance. A 50 s deadline ends stalled runs.
-- The original suite emits 25,126 samples and 5,072 plans. SQL keys use run and tick. The pipeline joins each sample to three projections from its current scan. The target is any return below 0.85 m during the next ten ticks. Frames overlap and include ongoing proximity. This is an offline predictor with no steering authority.
-- The eight inputs are nearest and forward range, three-tick range change, speed, absolute turn rate and three geometric estimates. The projections extrapolate the current command over an arc, a straight trajectory and the first step, comparing each with current scan points. They use no future poses, commands or disk coordinates.
-- L2-regularized logistic regression fits 18,743 examples on IDs 0-99. Feature scaling uses only training rows. The 0.5 decision threshold yielded 899 true positives and 3,746 true negatives on the original test set. The current-range rule scored 0.700 F1. Among 430 positive frames that began outside the threshold, the model detected 382. These are frames, not distinct events.
-- The eight Python checks include independent label and metric calculations, a swept circle check on recorded segments, motion consistency and data integrity. A C++ Dijkstra oracle checks 500 binary grids. See verification.txt, navigation-check.txt, metrics.json and stress.json.
+The model trained on 18,743 windows from 100 courses. Test and stress IDs were excluded from fitting, though these layouts were used to evaluate earlier releases. Both sets come from the same generator. [Training and test metrics](sensor-report.json) and [stress metrics](sensor-stress.json) include confusion counts, Brier scores and 95% F1 intervals from resampling entire courses. [Clean-input results](metrics.json) are separate.
 
-## ROS 2 and Gazebo verification
+## Reproduce the pipeline
 
-[Linux validation](https://github.com/hamzaasim433-bit/NavTrace/actions/runs/52723259240) reproduced the benchmark, compiled four ROS 2 Humble packages and verified message flow, forward motion and stopping on stale input.
+Requires Python 3.11 or later, NumPy and a C++17 compiler for simulation. The checked-in snapshot supports offline review without a compiler. Use a working copy since a full rebuild replaces generated files.
 
-[Gazebo trial](https://github.com/hamzaasim433-bit/NavTrace/actions/runs/52723259077) used the [pinned upstream world and odometry](https://github.com/WATonomous/wato_asd_training/tree/3faa008f659ba0bc32ef223eeed6343c7b3c4628) in headless Fortress. The robot started 0.922 m from the target at (-4.0, 0.6) m in sim_world. Its LiDAR position finished 0.155 m from the target with five consecutive zero velocity commands. The camera panel and position trace come from that run. The short video samples camera frames at odometry updates, plays at 10 fps and holds the opening and closing frames. It is not a real-time screen recording.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install numpy
+python pipeline.py --verify
+python -m unittest -v
+python check_replay.py
+```
 
-The trial tests one short goal approach. It does not establish obstacle avoidance across the Gazebo world, performance on physical hardware or formal acceptance of an admissions submission. The 175 courses above use a separate custom simulator.
+Open the generated `replay_check.html` for a browser self-test. If you have the SQLite CLI, run `sqlite3 -header -column navtrace.sqlite < analysis.sql` from a shell with input redirection.
 
-To reproduce the headless trial, run the Gazebo integration workflow manually. It builds the four navigation nodes and upstream odometry, bridges live topics and saves camera footage, logs and a position CSV. The recorded trajectory uses the upstream LiDAR frame as its reference point.
+### Regenerate from geometry
 
-## Running the starter locally
+```sh
+c++ -O2 -std=c++17 test_nav.cpp -o test_nav
+./test_nav
+c++ -O2 -std=c++17 simulate.cpp -o simulate
+./simulate
+python pipeline.py --force
+python -m unittest -v
+mkdir -p stress
+(cd stress && ../simulate --stress)
+python stress.py stress
+python sensors.py stress
+```
 
-Use a clean Linux or WSL environment with Docker as described in the official guide. The staging script reads a clean [starter checkout](https://github.com/WATonomous/wato_asd_training), copies it without Git history into a new sibling directory, and installs the four adapters, shared headers and build dependencies there. Run from the extracted NavTrace directory.
+Use a separate directory for the 50 stress layouts. Both scorers load frozen weights. On Windows, compile in the Visual Studio x64 Native Tools prompt with `cl /std:c++17 /O2 /EHsc simulate.cpp` and the same flags for `test_nav.cpp`. Use the resulting .exe files. The reference used MSVC, Python 3.15 and NumPy 2.5.5. Floating-point results can vary across builds.
+
+## Navigation and runtime
+
+The 2D simulator casts 180 rays at 2° intervals, capped at 4 m. A 5 cm local grid contributes to a 10 cm global map. A* replans twice a second. The pure pursuit controller updates at 10 Hz and slows on sharp turns near obstacles. [Course 86](NavTrace-Demo.mp4) once stalled when its own map cell exceeded the blocking threshold. Slowing the approach kept the start cell open without relaxing that threshold.
+
+All 125 benchmark layouts and 50 additional layouts reached their goals. Minimum swept footprint gaps were 0.219 m and 0.283 m respectively. These checks cover static circular obstacles, perfect pose estimates and simplified motion. There is no blocked-start recovery policy.
+
+For v3, the cost map reuses an inflation kernel instead of computing the same distances around every hit. Three local Windows runs of the 125-course simulator took a median 7.11 s versus 13.08 s before the change, including scan logging in v3. Four CSV outputs matched the prior version. These are simulator timings on one machine, excluding Python training and dashboard generation. See the [measurement notes](ARCHITECTURE.md#runtime).
+
+## ROS 2 and Gazebo
+
+The [Linux workflow](.github/workflows/validate.yml) builds four ROS 2 Humble packages and checks message flow, forward movement and stale-input stopping. The [headless integration workflow](.github/workflows/gazebo.yml) runs the [pinned WATonomous world](https://github.com/WATonomous/wato_asd_training/tree/3faa008f659ba0bc32ef223eeed6343c7b3c4628) in Gazebo Fortress.
+
+The [recorded trial](https://github.com/hamzaasim433-bit/NavTrace/actions/runs/52723259077) started 0.922 m from the goal at (-4.0, 0.6) m and ended 0.155 m away with five consecutive zero velocity commands. [Position log](evidence/positions.csv) · [Camera and route](evidence/Gazebo.mp4). The video holds the first and last frames. This single short approach does not validate obstacle avoidance in Gazebo. The 175-course result is from the custom simulator.
+
+For a local run, follow the [ASD setup guide](https://wiki.watonomous.ca/admission_assignments/asd_admission_assignment/), then run the following from this repository.
 
 ```sh
 git clone https://github.com/WATonomous/wato_asd_training.git ../asd-base
+git -C ../asd-base checkout 3faa008f659ba0bc32ef223eeed6343c7b3c4628
 python3 stage.py ../asd-base ../asd-navtrace
 cd ../asd-navtrace
 ./watod build
 ./watod up
 ```
 
-- Load the starter Foxglove layout. Check /lidar and /odom/filtered first. Verify that the LiDAR is centered and aligned with the base and that the goal frame matches the odometry frame. The adapters assume a planar, co-located scanner and latest odometry. Add a timestamped transform if those assumptions fail. Verify robot radius and tune inflation for the actual simulator.
-- Inspect /costmap → /map → /path → /cmd_vel. The adapters use a 10 m scan cap and a 100.1 m square world centered on zero. Publish a PointStamped on /goal_point in the odometry frame. Mismatched goal frames produce an empty path. Test an unobstructed goal, a detour, a replacement goal and an unreachable point. Check for zero Twist at arrival and when odometry or paths go stale.
-- The guide mentions both 1.5 m and 5 m updates. The adapter defaults to 1.5 m with a 0.5 s refresh so a stationary robot can perceive changes. This differs from strict distance-only updates. The simulator benchmark uses fixed 0.5 s updates.
-- The headless test used the upstream world directly. The complete watod and Foxglove workflow remains untested. For a submission, verify the full launch, demonstrate a detour, credit collaborators and follow the current assignment instructions.
+Use the upstream Foxglove layout. Check `/lidar` and `/odom/filtered` first. Send a PointStamped on `/goal_point` in the odometry frame. Check `/costmap`, `/map`, `/path` and `/cmd_vel`. The adapters assume odometry tracks the LiDAR frame. They cap scans at 10 m and refresh the map on movement or after 0.5 s. The complete local watod and Foxglove sequence remains unverified.
+
+Independent, AI-assisted engineering project based on the WATonomous ASD admissions brief. No physical robot or team deployment is claimed.
