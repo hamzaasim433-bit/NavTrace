@@ -1,6 +1,11 @@
 # NavTrace | LiDAR navigation and proximity forecasting
 
-Independent, AI-assisted portfolio project inspired by the [WATonomous ASD admissions brief](https://wiki.watonomous.ca/admission_assignments/asd_admission_assignment/). The standalone benchmark runs a differential-drive simulation with synthetic LiDAR. The ROS adapters are experimental. No affiliation or official simulator validation is claimed.
+Independent, AI-assisted portfolio project inspired by the [WATonomous ASD admissions brief](https://wiki.watonomous.ca/admission_assignments/asd_admission_assignment/). The standalone benchmark runs a differential-drive simulation with synthetic LiDAR. The ROS 2 adapters also passed one short closed-loop trial in the WATonomous Gazebo world. This is an independent test, with no claim of team membership or admission.
+
+[![Benchmark and ROS 2](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/validate.yml/badge.svg)](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/validate.yml)
+[![Gazebo](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/gazebo.yml/badge.svg)](https://github.com/hamzaasim433-bit/NavTrace/actions/workflows/gazebo.yml)
+
+**[Gazebo camera and trajectory](evidence/Gazebo.mp4)** · **[Recorded positions](evidence/positions.csv)** · **[Download interactive replay](https://github.com/hamzaasim433-bit/NavTrace/raw/refs/heads/main/NavTrace.html)**
 
 [Watch course 86](NavTrace-Demo.mp4) or download NavTrace.html and open it locally. The replay shows recorded motion. The dashed line shows the remaining trace to the viewer only. The MP4 is a silent rendering of the recorded synthetic trajectory with short opening and closing holds.
 
@@ -50,11 +55,17 @@ Course 86 previously stalled at 16.5 seconds when the robot's cell cost reached 
 - L2-regularized logistic regression fits 18,743 examples on IDs 0-99. Feature scaling uses only training rows. The 0.5 decision threshold yielded 899 true positives and 3,746 true negatives on the original test set. The current-range rule scored 0.700 F1. Among 430 positive frames that began outside the threshold, the model detected 382. These are frames, not distinct events.
 - The eight Python checks include independent label and metric calculations, a swept circle check on recorded segments, motion consistency and data integrity. A C++ Dijkstra oracle checks 500 binary grids. See verification.txt, navigation-check.txt, metrics.json and stress.json.
 
-## CI scope
+## ROS 2 and Gazebo verification
 
-The GitHub Actions workflow specifies a Linux benchmark and ROS 2 Humble build against the WATonomous starter plus a synthetic message test for forward movement and stale-input stopping. It awaits a remote run. This test cannot validate the full simulator, launch configuration or physical robot.
+[Linux validation](https://github.com/hamzaasim433-bit/NavTrace/actions/runs/52723259240) reproduced the benchmark, compiled four ROS 2 Humble packages and verified message flow, forward motion and stopping on stale input.
 
-## WATonomous integration — pending simulator validation
+[Gazebo trial](https://github.com/hamzaasim433-bit/NavTrace/actions/runs/52723259077) used the [pinned upstream world and odometry](https://github.com/WATonomous/wato_asd_training/tree/3faa008f659ba0bc32ef223eeed6343c7b3c4628) in headless Fortress. The robot started 0.922 m from the target at (-4.0, 0.6) m in sim_world. Its LiDAR position finished 0.155 m from the target with five consecutive zero velocity commands. The camera panel and position trace come from that run. The short video samples camera frames at odometry updates, plays at 10 fps and holds the opening and closing frames. It is not a real-time screen recording.
+
+The trial tests one short goal approach. It does not establish obstacle avoidance across the Gazebo world, performance on physical hardware or formal acceptance of an admissions submission. The 175 courses above use a separate custom simulator.
+
+To reproduce the headless trial, run the Gazebo integration workflow manually. It builds the four navigation nodes and upstream odometry, bridges live topics and saves camera footage, logs and a position CSV. The recorded trajectory uses the upstream LiDAR frame as its reference point.
+
+## Running the starter locally
 
 Use a clean Linux or WSL environment with Docker as described in the official guide. The staging script reads a clean [starter checkout](https://github.com/WATonomous/wato_asd_training), copies it without Git history into a new sibling directory, and installs the four adapters, shared headers and build dependencies there. Run from the extracted NavTrace directory.
 
@@ -69,4 +80,4 @@ cd ../asd-navtrace
 - Load the starter Foxglove layout. Check /lidar and /odom/filtered first. Verify that the LiDAR is centered and aligned with the base and that the goal frame matches the odometry frame. The adapters assume a planar, co-located scanner and latest odometry. Add a timestamped transform if those assumptions fail. Verify robot radius and tune inflation for the actual simulator.
 - Inspect /costmap → /map → /path → /cmd_vel. The adapters use a 10 m scan cap and a 100.1 m square world centered on zero. Publish a PointStamped on /goal_point in the odometry frame. Mismatched goal frames produce an empty path. Test an unobstructed goal, a detour, a replacement goal and an unreachable point. Check for zero Twist at arrival and when odometry or paths go stale.
 - The guide mentions both 1.5 m and 5 m updates. The adapter defaults to 1.5 m with a 0.5 s refresh so a stationary robot can perceive changes. This differs from strict distance-only updates. The simulator benchmark uses fixed 0.5 s updates.
-- Only the standalone core was compiled here. ROS 2 adapters, Docker launch, frame alignment and official simulator behavior remain unverified. The replay is not official submission proof. Record the real Foxglove run showing the goal, path, avoidance and stop. Review the code, credit collaborators, then provide the GitHub link and video through the channel in the brief.
+- The headless test used the upstream world directly. The complete watod and Foxglove workflow remains untested. For a submission, verify the full launch, demonstrate a detour, credit collaborators and follow the current assignment instructions.
