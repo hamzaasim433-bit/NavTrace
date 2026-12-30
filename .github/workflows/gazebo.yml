@@ -1,0 +1,62 @@
+name: Gazebo integration
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/gazebo.yml', 'ros/gazebo_trial.py']
+permissions:
+  contents: read
+jobs:
+  stock-world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    container: ros:humble-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Fortress and ROS bridge
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends curl ca-certificates git
+          curl -fsSL https://packages.osrfoundation.org/gazebo.gpg -o /usr/share/keyrings/gazebo.gpg
+          echo "deb [signed-by=/usr/share/keyrings/gazebo.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable jammy main" > /etc/apt/sources.list.d/gazebo.list
+          apt-get update
+          apt-get install -y --no-install-recommends ignition-fortress ros-humble-ros-gz-bridge ros-humble-tf2-geometry-msgs ros-humble-tf2-ros build-essential python3-colcon-common-extensions xvfb xauth libgl1-mesa-dri python3-pil fonts-dejavu-core ffmpeg
+      - name: Build four nodes and upstream odometry
+        run: |
+          git clone https://github.com/WATonomous/wato_asd_training.git /tmp/base
+          git -C /tmp/base checkout 3faa008f659ba0bc32ef223eeed6343c7b3c4628
+          python3 stage.py /tmp/base /tmp/trial
+          source /opt/ros/humble/setup.bash
+          colcon build --base-paths /tmp/trial/src/robot/{control,planner,costmap,map_memory,odometry_spoof} --executor sequential --cmake-args -DCMAKE_BUILD_TYPE=Release
+      - name: Drive Gazebo robot using live scans
+        run: |
+          source /opt/ros/humble/setup.bash
+          source install/setup.bash
+          mkdir -p trial
+          export LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s "-screen 0 1024x768x24" ign gazebo -s -r -v 3 /tmp/trial/src/gazebo/launch/robot_env.sdf >trial/gazebo.log 2>&1 &
+          ros2 run ros_gz_bridge parameter_bridge '/model/robot/pose@tf2_msgs/msg/TFMessage@ignition.msgs.Pose_V' '/model/robot/pose_static@tf2_msgs/msg/TFMessage@ignition.msgs.Pose_V' '/cmd_vel@geometry_msgs/msg/Twist]ignition.msgs.Twist' '/lidar@sensor_msgs/msg/LaserScan@ignition.msgs.LaserScan' '/camera@sensor_msgs/msg/Image@ignition.msgs.Image' --ros-args -r /model/robot/pose:=/tf -r /model/robot/pose_static:=/tf >trial/bridge.log 2>&1 &
+          ros2 run odometry_spoof odometry_spoof >trial/odom.log 2>&1 &
+          for pkg in costmap map_memory planner control; do
+            ros2 run "$pkg" "${pkg}_node" >"trial/$pkg.log" 2>&1 &
+          done
+          python3 ros/gazebo_trial.py
+      - name: Collect trial evidence
+        if: always()
+        run: |
+          if test -f trial/00000.jpg; then
+            ffmpeg -loglevel error -framerate 10 -i trial/%05d.jpg -vf 'tpad=start_duration=1:stop_duration=2:start_mode=clone:stop_mode=clone' -pix_fmt yuv420p -c:v libx264 -movflags +faststart trial/Gazebo.mp4
+          fi
+          tail -n 10 trial/positions.csv || true
+          tail -n 12 trial/gazebo.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gazebo-evidence
+          path: |
+            trial/*.log
+            trial/*.csv
+            trial/*.mp4
