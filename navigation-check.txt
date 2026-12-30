@@ -1,0 +1,7 @@
+**********************************************************************
+** Visual Studio 2026 Developer Command Prompt v18.12.1
+** Copyright (c) 2026 Microsoft Corporation
+**********************************************************************
+[vcvarsall.bat] Environment initialized for: 'x64'
+test_nav.cpp
+500 binary maps matched Dijkstra. Reachable: 249

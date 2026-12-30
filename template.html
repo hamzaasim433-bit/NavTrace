@@ -1,0 +1,59 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>NavTrace · Navigation lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a131b;color:#eef6fa;font:16px system-ui}main{width:min(1060px,94%);margin:4vh auto}header,section,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header{justify-content:space-between}h1{letter-spacing:-2px;font-size:36px;margin:0}b,small,label{font:13px monospace;color:#9cb4c3}b{color:#73f5cd}article{background:#101f2b;border:1px solid #263a49;border-radius:16px;padding:18px;margin-top:20px}select,button{background:#192f3d;border:1px solid #405969;color:white;border-radius:8px;font:inherit;padding:8px 14px}button{cursor:pointer;background:#73f5cd;color:#08181e;font-weight:bold}canvas{width:100%;display:block;margin:14px 0}input{flex:1;accent-color:#73f5cd;min-width:90px}section div{flex:1;min-width:140px}strong{display:block;font-size:25px;margin:5px 0}p{color:#b8ccdb;line-height:1.55;margin:10px 0}h2{font-size:19px;margin:0 0 10px}i{color:#ffbb76;font-style:normal}footer{margin:18px 0}
+</style><main>
+<header><h1>NavTrace<span style="color:#73f5cd">.</span></h1><b>OFFLINE LAB &nbsp; / &nbsp; SYNTHETIC LiDAR</b></header>
+<p>Follow a differential-drive robot through randomized obstacle fields. Each frame comes from a recorded C++ simulation.</p>
+<article><header><label>COURSE &nbsp;<select id="course"></select></label><b id="status"></b></header>
+<canvas id="view" width="1400" height="840" aria-label="Recorded route with circular obstacles and target"></canvas>
+<section><button id="play">Play</button><input aria-label="Simulation time" type=range id="seek" min=0 value=0><b id="time"></b></section>
+<footer><small>10 Hz &nbsp; / &nbsp; 1 m grid</small><b>● Driven route</b><small>··· Remaining trace</small><i>◎ Goal</i></footer>
+<section id="live"></section>
+<p id="explain"></p><button id="inspect">Inspect course 86 at 16.5 s</button></article>
+<article><h2>Navigation outcomes</h2><section id="summary"></section><p id="failure"></p></article>
+<article><h2>Can the robot anticipate a close pass?</h2><p>Logistic regression estimates whether the nearest laser return will fall below 0.85 m at any point in the next second. The baseline assumes the current proximity flag will persist. Both are scored offline on 25 unseen layouts.</p><section id="scores"></section><p id="trade"></p></article>
+<footer><small>Independent portfolio project · WATonomous ASD brief · Custom simulator only</small></footer></main>
+<script>
+const plans=PLANS_HERE, model=MODEL_HERE; const data=DATA_HERE, stats=STATS_HERE;
+const el=id=>document.getElementById(id), menu=el('course'), slider=el('seek'), ctx=el('view').getContext('2d');
+const cells=o=>Object.entries(o).map(([a,b])=>'<div><small>'+a+'</small><strong>'+b+'</strong></div>').join('');
+const pct=n=>(100*n).toFixed(1)+'%';
+const m=stats.model,p=stats.persistence;
+el('summary').innerHTML=cells({'Goals reached':stats.outcomes.arrived+' / '+Object.keys(data).length,'Held-out goals':stats.test_outcomes.arrived+' / 25','Samples':stats.samples.toLocaleString(),'Contacts':stats.outcomes.contact||0});
+let failed=Object.keys(data).filter(k=>data[k][2]!='arrived');
+el('failure').textContent=failed.length?'Inspect unfinished courses in the selector: '+failed.join(', ')+'. A timeout ends the run at 50 seconds.':'All runs arrived. Course 86 previously stalled at 16.5 seconds. The updated controller slows while turning near obstacles.';
+el('scores').innerHTML=cells({'Model F1':m.f1.toFixed(3),'Baseline F1':p.f1.toFixed(3),'Model recall':pct(m.recall),'Baseline recall':pct(p.recall)});
+el('trade').textContent='Precision was '+pct(m.precision)+' for the model and '+pct(p.precision)+' for the baseline across '+stats.test+' labeled test frames. Among '+stats.early_total+' positive frames that started outside the threshold, the model flagged '+stats.early_hits+' ('+pct(stats.early_hits/stats.early_total)+'). Frames overlap. The model does not steer the robot.';
+for(let k in data)menu.add(new Option('#'+k+' / '+(k>=125?'Test':'Development')+' / '+data[k][2],k));
+let rows,disks,outcome,timer;
+function draw(){
+ let n=+slider.value,[x,y,a,v,w,r]=rows[n],c=ctx;
+ c.setTransform(1,0,0,1,0,0);c.fillStyle='#091620';c.fillRect(0,0,1400,840);c.translate(700,420);c.scale(82,-82);
+ function circle(x,y,r,fill,stroke){c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fillStyle=fill;c.fill();c.strokeStyle=stroke;c.lineWidth=.023;c.stroke()}
+ c.strokeStyle='#1b3041';c.lineWidth=.012;c.beginPath();
+ for(let i=-9;i<=9;i++){c.moveTo(i,-5);c.lineTo(i,5);c.moveTo(-9,i);c.lineTo(9,i)}c.stroke();
+ for(let [u,b,d] of disks)circle(u,b,d,'#20394b','#52738b');
+ circle(7,0,.27,'#ffb56933','#ffb569');circle(7,0,.08,'#ffb569','#ffb569');
+ function line(end,color,dash){c.beginPath();c.setLineDash(dash);c.strokeStyle=color;c.lineWidth=.055;for(let i=0;i<=end;i++)c.lineTo(rows[i][0],rows[i][1]);c.stroke();c.setLineDash([])}
+ line(rows.length-1,'#849ba7',[.08,.1]);line(n,'#73f5cd',[]);
+ circle(x,y,.23,r<.85?'#ffb569':'#73f5cd','#fff');c.translate(x,y);c.rotate(a);c.beginPath();c.moveTo(.18,0);c.lineTo(-.1,.12);c.lineTo(-.1,-.12);c.fillStyle='#081821';c.fill();
+ el('time').textContent=(n/10).toFixed(1)+' / '+((rows.length-1)/10).toFixed(1)+' s';
+ el('status').textContent=n===rows.length-1?outcome.toUpperCase():'TRACE · '+menu.value;
+ const [cost,count]=plans[menu.value][Math.floor(n/5)];
+ let score='—';
+ if(n>=3){
+   const features=[r,rows[n][6],r-rows[n-3][5],v,Math.abs(w),...rows[n].slice(7)];
+   const weights=model.intercept_and_weights;
+   const logit=features.reduce((s,f,i)=>s+weights[i+1]*(f-model.mean[i])/model.std[i],weights[0]);
+   score=pct(1/(1+Math.exp(-logit)));
+ }
+ el('explain').textContent='Last plan at '+(Math.floor(n/5)/2).toFixed(1)+' s · Start cell cost '+cost+' / 100 · '+count+' waypoints. '+(cost>=55?'The start cell is blocked. The controller commands zero speed.':'The offline score estimates proximity during the next second.');
+ el('live').innerHTML=cells({'Speed':v.toFixed(2)+' m/s','Turn rate':w.toFixed(2)+' rad/s','Nearest return':r.toFixed(2)+' m','Goal distance':Math.hypot(7-x,y).toFixed(2)+' m','Proximity score':score});
+}
+function stop(){clearInterval(timer);timer=null;el('play').textContent='Play'}
+menu.onchange=()=>{stop();[disks,rows,outcome]=data[menu.value];slider.max=rows.length-1;slider.value=0;draw()};
+slider.oninput=draw;
+el('play').onclick=()=>{if(timer)return stop();if(+slider.value===rows.length-1)slider.value=0;el('play').textContent='Pause';timer=setInterval(()=>{slider.value=+slider.value+1;draw();if(+slider.value===rows.length-1)stop()},100)};
+el('inspect').onclick=()=>{menu.value='86';menu.onchange();slider.value=165;draw();el('view').scrollIntoView({block:'center'})};
+menu.value='125';menu.onchange();
+</script></html>

@@ -1,0 +1,18 @@
+test_forecast_from_raw_csv (test_audit.Audit.test_forecast_from_raw_csv) ... ok
+test_motion_and_outcomes (test_audit.Audit.test_motion_and_outcomes) ... ok
+test_planner_schedule (test_audit.Audit.test_planner_schedule) ... ok
+test_reject_corruption (test_audit.Audit.test_reject_corruption) ... ok
+test_swept_clearance (test_audit.Audit.test_swept_clearance) ... ok
+test_keys (test_pipeline.Checks.test_keys) ... ok
+test_split (test_pipeline.Checks.test_split) ... ok
+test_windows (test_pipeline.Checks.test_windows) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 1.809s
+
+OK
+model TP FP FN TN 899 36 77 3746
+persistence TP FP FN TN 546 37 430 3745
+Currently outside threshold: positive frames, detected 430 382
+Empty paths 0 first []
+Minimum swept gap in metres 0.21918875561837256 at (61, 121)
