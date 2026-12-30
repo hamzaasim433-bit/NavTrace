@@ -1,0 +1,44 @@
+name: NavTrace validation
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install numpy
+          g++ -std=c++17 -O2 test_nav.cpp -o test_nav
+          ./test_nav
+          g++ -std=c++17 -O2 simulate.cpp -o simulate
+          ./simulate
+          .venv/bin/python pipeline.py
+          .venv/bin/python -m unittest -v
+          mkdir stress
+          (cd stress && ../simulate --stress)
+          .venv/bin/python stress.py stress
+  ros:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: ros:humble-ros-base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y git build-essential python3-colcon-common-extensions ros-humble-nav-msgs ros-humble-sensor-msgs
+          git clone --depth=1 https://github.com/WATonomous/wato_asd_training.git /tmp/training
+          git -C /tmp/training rev-parse HEAD
+          python3 stage.py /tmp/training /tmp/overlay
+          source /opt/ros/humble/setup.bash
+          colcon build --base-paths /tmp/overlay/src/robot/{control,planner,costmap,map_memory} --executor sequential
+          source install/setup.bash
+          for pkg in costmap map_memory planner control; do
+            ros2 run "$pkg" "${pkg}_node" &
+          done
+          python3 ros/smoke.py
