@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           python3 -m venv .venv
           .venv/bin/pip install numpy
@@ -15,11 +15,15 @@ jobs:
           ./test_nav
           g++ -std=c++17 -O2 simulate.cpp -o simulate
           ./simulate
-          .venv/bin/python pipeline.py
+          .venv/bin/python pipeline.py --force
+          .venv/bin/python pipeline.py --verify
           .venv/bin/python -m unittest -v
+          .venv/bin/python -c "import sqlite3; sqlite3.connect('navtrace.sqlite').executescript(open('analysis.sql').read())"
           mkdir stress
           (cd stress && ../simulate --stress)
           .venv/bin/python stress.py stress
+          .venv/bin/python sensors.py stress
+          .venv/bin/python check_replay.py --browser google-chrome
   ros:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -28,11 +32,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: |
           apt-get update
           apt-get install -y git build-essential python3-colcon-common-extensions ros-humble-nav-msgs ros-humble-sensor-msgs
-          git clone --depth=1 https://github.com/WATonomous/wato_asd_training.git /tmp/training
+          git clone https://github.com/WATonomous/wato_asd_training.git /tmp/training
+          git -C /tmp/training checkout 3faa008f659ba0bc32ef223eeed6343c7b3c4628
           git -C /tmp/training rev-parse HEAD
           python3 stage.py /tmp/training /tmp/overlay
           source /opt/ros/humble/setup.bash
